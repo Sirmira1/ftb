@@ -1,0 +1,175 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>QuantBot — Trading Dashboard</title>
+<link rel="stylesheet" href="/static/styles.css">
+</head>
+<body>
+<div id="app">
+  <header class="topbar">
+    <div class="brand">
+      <span class="brand-mark">◆</span> QuantBot
+      <span class="brand-sub">risk-first trading research</span>
+    </div>
+    <div class="topbar-right">
+      <span id="risk-chip" class="chip">risk: —</span>
+      <span id="bot-chip" class="chip"><span class="dot dot-off" id="bot-dot"></span> bot stopped</span>
+      <button id="btn-start" class="btn btn-primary">Start paper bot</button>
+      <button id="btn-stop" class="btn" hidden>Stop</button>
+      <button id="btn-token" class="btn btn-ghost" title="Set API token">⚿</button>
+    </div>
+  </header>
+
+  <div id="banner" class="banner" hidden></div>
+
+  <nav class="tabs">
+    <button class="tab active" data-page="overview">Overview</button>
+    <button class="tab" data-page="markets">Markets</button>
+    <button class="tab" data-page="trades">Trades</button>
+    <button class="tab" data-page="backtest">Backtest</button>
+    <button class="tab" data-page="risk">Risk &amp; Readiness</button>
+  </nav>
+
+  <!-- ================= OVERVIEW ================= -->
+  <main id="page-overview" class="page">
+    <section class="tiles" id="overview-tiles">
+      <div class="tile"><div class="tile-label">Equity</div><div class="tile-value" id="t-equity">—</div><div class="tile-sub" id="t-equity-sub">paper account</div></div>
+      <div class="tile"><div class="tile-label">Daily P/L</div><div class="tile-value" id="t-daily">—</div><div class="tile-sub" id="t-daily-sub">vs session open</div></div>
+      <div class="tile"><div class="tile-label">Open positions</div><div class="tile-value" id="t-positions">—</div><div class="tile-sub" id="t-positions-sub">max 3</div></div>
+      <div class="tile"><div class="tile-label">Risk state</div><div class="tile-value" id="t-risk">—</div><div class="tile-sub" id="t-risk-sub">per-trade risk —</div></div>
+      <div class="tile"><div class="tile-label">Bot</div><div class="tile-value" id="t-bot">stopped</div><div class="tile-sub" id="t-bot-sub">—</div></div>
+    </section>
+
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>Equity curve</h3><span class="muted" id="equity-meta"></span></div>
+        <div class="chart-wrap"><canvas id="chart-equity"></canvas></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Drawdown</h3><span class="muted">distance from peak equity</span></div>
+        <div class="chart-wrap"><canvas id="chart-drawdown"></canvas></div>
+      </div>
+    </section>
+
+    <section class="card">
+      <div class="card-head"><h3>Open positions</h3></div>
+      <div class="table-wrap"><table id="tbl-positions">
+        <thead><tr><th>Symbol</th><th>Side</th><th>Strategy</th><th class="num">Qty</th><th class="num">Entry</th><th class="num">Stop</th><th class="num">Target</th><th class="num">Unrealized</th><th class="num">Held</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="empty" id="positions-empty">No open positions — standing aside is a position too.</div>
+    </section>
+  </main>
+
+  <!-- ================= MARKETS ================= -->
+  <main id="page-markets" class="page" hidden>
+    <div class="card">
+      <div class="card-head">
+        <h3>Market scan — where is risk/reward best right now?</h3>
+        <button class="btn" id="btn-rescan">Rescan</button>
+      </div>
+      <div class="muted pad-b">The bot compares every configured market and ranks opportunities by signal confidence x risk/reward. Most scans should find nothing — that is correct behavior.</div>
+      <div class="table-wrap"><table id="tbl-scan">
+        <thead><tr><th>Symbol</th><th>Market</th><th>Regime</th><th class="num">ADX</th><th class="num">Volatility</th><th>Preferred strategy</th><th>Signal</th><th class="num">Score</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="empty" id="scan-empty" hidden>Scanning…</div>
+    </div>
+    <div class="card" id="scan-detail" hidden>
+      <div class="card-head"><h3 id="scan-detail-title">Signal detail</h3></div>
+      <ul class="reasons" id="scan-detail-reasons"></ul>
+    </div>
+  </main>
+
+  <!-- ================= TRADES ================= -->
+  <main id="page-trades" class="page" hidden>
+    <div class="card">
+      <div class="card-head"><h3>Trade history</h3><span class="muted">click a row for the decision explanation</span></div>
+      <div class="table-wrap"><table id="tbl-trades">
+        <thead><tr><th>#</th><th>Time</th><th>Symbol</th><th>Side</th><th>Strategy</th><th class="num">Entry</th><th class="num">Exit</th><th>Exit reason</th><th class="num">P/L</th><th class="num">R</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="empty" id="trades-empty">No trades recorded yet.</div>
+    </div>
+    <div class="card">
+      <div class="card-head"><h3>Trade P/L</h3><span class="muted">last 60 closed trades</span></div>
+      <div class="chart-wrap chart-short"><canvas id="chart-pnl"></canvas></div>
+    </div>
+  </main>
+
+  <!-- ================= BACKTEST ================= -->
+  <main id="page-backtest" class="page" hidden>
+    <div class="card">
+      <div class="card-head"><h3>Run a backtest</h3></div>
+      <form id="bt-form" class="controls">
+        <label>Symbol <select id="bt-symbol"></select></label>
+        <label>Strategy <select id="bt-strategy"></select></label>
+        <label>Bars <select id="bt-bars">
+          <option value="2000">2,000</option><option value="4000" selected>4,000</option>
+          <option value="8000">8,000</option><option value="12000">12,000</option>
+        </select></label>
+        <label>Data <select id="bt-provider">
+          <option value="">default</option><option value="yahoo">Yahoo (real)</option>
+          <option value="synthetic">Synthetic</option>
+        </select></label>
+        <button class="btn btn-primary" id="bt-run" type="submit">Run backtest</button>
+        <span id="bt-status" class="muted"></span>
+      </form>
+    </div>
+
+    <div id="bt-results" hidden>
+      <section class="tiles" id="bt-tiles"></section>
+      <section class="grid-2">
+        <div class="card"><div class="card-head"><h3>Backtest equity</h3><span class="muted" id="bt-range"></span></div>
+          <div class="chart-wrap"><canvas id="chart-bt-equity"></canvas></div></div>
+        <div class="card"><div class="card-head"><h3>Backtest drawdown</h3></div>
+          <div class="chart-wrap"><canvas id="chart-bt-dd"></canvas></div></div>
+      </section>
+      <div class="card">
+        <div class="card-head"><h3>Backtest trades</h3><span class="muted">click a row for the explanation</span></div>
+        <div class="table-wrap"><table id="tbl-bt-trades">
+          <thead><tr><th>#</th><th>Entry time</th><th>Side</th><th>Strategy</th><th class="num">Entry</th><th class="num">Exit</th><th>Exit reason</th><th class="num">P/L</th><th class="num">R</th></tr></thead>
+          <tbody></tbody>
+        </table></div>
+      </div>
+    </div>
+  </main>
+
+  <!-- ================= RISK ================= -->
+  <main id="page-risk" class="page" hidden>
+    <section class="grid-2">
+      <div class="card">
+        <div class="card-head"><h3>Risk limits (hard-coded discipline)</h3></div>
+        <div class="table-wrap"><table id="tbl-limits"><tbody></tbody></table></div>
+      </div>
+      <div class="card">
+        <div class="card-head"><h3>Live-trading readiness</h3><button class="btn" id="btn-readiness">Re-evaluate</button></div>
+        <div id="readiness-verdict" class="verdict">—</div>
+        <div class="table-wrap"><table id="tbl-readiness">
+          <thead><tr><th></th><th>Check</th><th>Actual</th><th>Required</th></tr></thead><tbody></tbody>
+        </table></div>
+        <p class="muted" id="readiness-reco"></p>
+      </div>
+    </section>
+    <div class="card">
+      <div class="card-head"><h3>Risk events</h3>
+        <button class="btn" id="btn-reset-suspension" hidden>Acknowledge review &amp; resume</button></div>
+      <div class="table-wrap"><table id="tbl-risk-events">
+        <thead><tr><th>Time</th><th>Severity</th><th>Type</th><th>Message</th></tr></thead>
+        <tbody></tbody>
+      </table></div>
+      <div class="empty" id="risk-empty">No risk events. Quiet is good.</div>
+    </div>
+  </main>
+
+  <footer class="footer">
+    QuantBot v<span id="version">?</span> · paper trading by default · nothing here guarantees profits —
+    the goal is capital preservation and honest statistics.
+  </footer>
+</div>
+<script src="/static/charts.js"></script>
+<script src="/static/app.js"></script>
+</body>
+</html>
