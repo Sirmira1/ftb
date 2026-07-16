@@ -80,3 +80,28 @@ def test_rate_limiting(client):
         last = client.get("/api/risk/limits", headers=HEADERS)
     assert last.status_code == 429
     server._rate.clear()
+
+
+def test_bot_autostart(monkeypatch):
+    """QB_BOT_AUTOSTART starts the paper bot with the server (unattended mode)."""
+    from quantbot import config
+    from quantbot.api import server
+    from quantbot.db.database import session_scope
+    from quantbot.db.models import BotRun
+
+    monkeypatch.setenv("QB_BOT_AUTOSTART", "true")
+    config.get_settings.cache_clear()
+    server._rate.clear()
+    try:
+        with TestClient(server.create_app()) as c:
+            r = c.get("/api/status", headers=HEADERS)
+            assert r.status_code == 200
+            assert r.json()["bot_running"] is True
+        assert server.bot.running is False  # stopped gracefully on shutdown
+    finally:
+        config.get_settings.cache_clear()
+        server._rate.clear()
+        # Leave no 'running' paper run behind for other tests to resume.
+        with session_scope() as s:
+            for run in s.query(BotRun).filter(BotRun.status == "running"):
+                run.status = "stopped"

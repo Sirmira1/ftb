@@ -13,6 +13,7 @@ import secrets
 import threading
 import time
 from collections import defaultdict, deque
+from contextlib import asynccontextmanager
 from pathlib import Path
 
 from fastapi import Depends, FastAPI, HTTPException, Request
@@ -156,8 +157,24 @@ class ResetSuspensionRequest(BaseModel):
 # App factory
 # --------------------------------------------------------------------- #
 def create_app() -> FastAPI:
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        # Unattended devices: QB_BOT_AUTOSTART starts (and resumes) the paper
+        # bot with the server. Failures are logged, never fatal to the API.
+        if get_settings().bot_autostart and not bot.running:
+            try:
+                result = await run_in_threadpool(bot.start, bot.poll_seconds)
+                _audit("bot_start", result, actor="autostart")
+                log.info("Paper bot autostarted (QB_BOT_AUTOSTART=true)")
+            except Exception as exc:
+                bot.last_error = f"Autostart failed: {exc}"
+                log.exception("Paper bot autostart failed")
+        yield
+        if bot.running:
+            await run_in_threadpool(bot.stop)
+
     app = FastAPI(title="QuantBot", version=__version__, docs_url="/api/docs",
-                  openapi_url="/api/openapi.json")
+                  openapi_url="/api/openapi.json", lifespan=lifespan)
     init_db()
     protected = [Depends(require_auth)]
 

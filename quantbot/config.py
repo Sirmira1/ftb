@@ -33,6 +33,9 @@ class Settings(BaseSettings):
     mode: Literal["paper", "live"] = "paper"
     live_trading_enabled: bool = False
     live_confirm: str = ""
+    # Start the paper bot together with the server (for unattended devices);
+    # otherwise it waits for "Start paper bot" / POST /api/bot/start.
+    bot_autostart: bool = False
 
     # --- account / universe ---
     paper_starting_balance: float = 10_000.0

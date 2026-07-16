@@ -33,10 +33,12 @@ class DataProvider(ABC):
         """Return validated OHLCV bars for the symbol."""
 
 
-def validate_ohlcv(df: pd.DataFrame, symbol: str = "?") -> pd.DataFrame:
+def validate_ohlcv(df: pd.DataFrame, symbol: str = "?", min_bars: int = 10) -> pd.DataFrame:
     """Sanitize a raw OHLCV frame: sort, dedupe, drop broken bars.
 
     Bad data is the silent killer of backtests, so this is strict.
+    ``min_bars`` guards against a mostly-broken feed; incremental refreshes
+    legitimately fetch only a short tail, so those callers pass a lower bound.
     """
     if df is None or df.empty:
         raise DataError(f"No data returned for {symbol}")
@@ -69,8 +71,24 @@ def validate_ohlcv(df: pd.DataFrame, symbol: str = "?") -> pd.DataFrame:
     dropped = int((~ok).sum())
     if dropped:
         df = df[ok]
-    if len(df) < 10:
+    if len(df) < min_bars:
         raise DataError(f"{symbol}: only {len(df)} valid bars after cleaning")
+    return df
+
+
+def drop_forming_bar(df: pd.DataFrame, timeframe: str,
+                     now: dt.datetime | None = None) -> pd.DataFrame:
+    """Drop the last bar if it is still forming (its close time is in the future).
+
+    Live feeds include the bar currently being built; acting on it would
+    violate the closed-bars-only contract above.
+    """
+    if df.empty:
+        return df
+    if now is None:
+        now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
+    if df.index[-1].to_pydatetime() + timeframe_to_timedelta(timeframe) > now:
+        return df.iloc[:-1]
     return df
 
 

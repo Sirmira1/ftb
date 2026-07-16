@@ -82,6 +82,22 @@ cp .env.example .env   # set QB_API_TOKEN
 docker compose up --build     # dashboard on http://127.0.0.1:8000
 ```
 
+### Running unattended (always-on device)
+
+The bot is designed to run 24/7 on a small always-on machine (Raspberry Pi,
+mini PC, VPS). All state is persisted, so restarts resume the paper session
+instead of resetting it. Two things to set up:
+
+1. `QB_BOT_AUTOSTART=true` in `.env` — the paper bot then starts together
+   with the server after every boot/crash, with no dashboard click needed.
+2. Something that restarts the process itself: `docker compose up -d`
+   (already configured with `restart: unless-stopped`) or a systemd unit
+   running `python -m quantbot serve`.
+
+The device must stay awake — a laptop that sleeps stops the bot. Data
+refreshes tolerate feed hiccups: if the provider fails, the bot keeps
+working on cached bars and retries on the next cycle.
+
 ## CLI reference
 
 | Command | What it does |

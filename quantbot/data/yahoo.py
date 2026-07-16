@@ -12,7 +12,12 @@ import logging
 import pandas as pd
 
 from quantbot.data.markets import get_spec
-from quantbot.data.provider import DataError, DataProvider, validate_ohlcv
+from quantbot.data.provider import (
+    DataError,
+    DataProvider,
+    drop_forming_bar,
+    validate_ohlcv,
+)
 
 log = logging.getLogger(__name__)
 
@@ -30,6 +35,10 @@ class YahooProvider(DataProvider):
         interval = _YF_INTERVALS.get(timeframe)
         if interval is None:
             raise DataError(f"Timeframe {timeframe!r} not supported by Yahoo provider")
+
+        # A caller-supplied start means an incremental refresh of a cached
+        # series: a short result is expected, not a sign of a broken feed.
+        incremental = start is not None
 
         now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
         max_days = _MAX_INTRADAY_DAYS.get(timeframe)
@@ -59,11 +68,15 @@ class YahooProvider(DataProvider):
             raw.columns = raw.columns.get_level_values(0)
         raw = raw.rename(columns=str.lower)
 
-        df = validate_ohlcv(raw, symbol)
+        df = validate_ohlcv(raw, symbol, min_bars=1 if incremental else 10)
 
         if timeframe == "4h":
             from quantbot.data.provider import resample_ohlcv
             df = resample_ohlcv(df, "4h")
+
+        df = drop_forming_bar(df, timeframe, now=now)
+        if df.empty:
+            raise DataError(f"{symbol}: no closed bars in fetched window")
 
         if limit:
             df = df.tail(limit)

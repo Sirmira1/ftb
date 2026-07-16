@@ -11,7 +11,7 @@ import logging
 import pandas as pd
 from sqlalchemy import delete, select
 
-from quantbot.data.provider import DataProvider, timeframe_to_timedelta
+from quantbot.data.provider import DataError, DataProvider, timeframe_to_timedelta
 from quantbot.db.database import init_db, session_scope
 from quantbot.db.models import Candle
 
@@ -19,8 +19,12 @@ log = logging.getLogger(__name__)
 
 
 class CandleStore:
-    def __init__(self, provider: DataProvider):
+    def __init__(self, provider: DataProvider, refresh_cooldown_seconds: int = 60):
         self.provider = provider
+        # While a market is closed every call looks stale; don't re-ask the
+        # provider more often than this (it would return the same bars anyway).
+        self.refresh_cooldown = dt.timedelta(seconds=refresh_cooldown_seconds)
+        self._last_refresh_attempt: dict[tuple[str, str], dt.datetime] = {}
         init_db()
 
     def load_cached(self, symbol: str, timeframe: str, limit: int | None = None) -> pd.DataFrame:
@@ -54,12 +58,27 @@ class CandleStore:
         bar = timeframe_to_timedelta(timeframe)
         now = dt.datetime.now(dt.timezone.utc).replace(tzinfo=None)
 
-        stale = cached.empty or (now - cached.index[-1].to_pydatetime()) > bar
-        if refresh and stale:
+        # Providers return closed bars only: the last bar opened at T and
+        # closed at T+bar, so a newer closed bar can exist only from T+2*bar.
+        stale = cached.empty or (now - cached.index[-1].to_pydatetime()) >= 2 * bar
+        last_attempt = self._last_refresh_attempt.get((symbol, timeframe))
+        throttled = last_attempt is not None and (now - last_attempt) < self.refresh_cooldown
+
+        if refresh and stale and not throttled:
+            self._last_refresh_attempt[(symbol, timeframe)] = now
             start = None if cached.empty else cached.index[-1].to_pydatetime() - bar
-            fresh = self.provider.fetch(symbol, timeframe, start=start, limit=limit)
-            self._upsert(symbol, timeframe, fresh)
-            cached = self.load_cached(symbol, timeframe, limit=limit)
+            try:
+                fresh = self.provider.fetch(symbol, timeframe, start=start, limit=limit)
+            except DataError as exc:
+                if cached.empty:
+                    raise
+                # Stale-but-valid beats an error: a transient feed problem must
+                # not blank out a scan backed by hundreds of good cached bars.
+                log.warning("Refresh failed for %s %s — serving %d cached bars (%s)",
+                            symbol, timeframe, len(cached), exc)
+            else:
+                self._upsert(symbol, timeframe, fresh)
+                cached = self.load_cached(symbol, timeframe, limit=limit)
         return cached.tail(limit)
 
     def _upsert(self, symbol: str, timeframe: str, df: pd.DataFrame) -> None:
